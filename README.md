@@ -54,6 +54,9 @@ flexible_ux_verifactu:
     fiscal_identifier:
         name: '%your_name%'
         nif: '%your_nif%' # 9 digits (Spanish NIF or CIF)
+    # Legal QR code PNG image generation
+    qr_code:
+        strict_validation: false # keep it to false unless you can afford losing an invoice to a decoder false negative, see "QR code read back self-check"
     # Statement of responsibility ("declaración responsable") content, only used by the generate-sif-statement command
     statement_of_responsibility:
         composition: # "composición": modules, components & third party software of your SIF
@@ -258,11 +261,21 @@ $url = $qrCodeHandler->buildQrCodeUrl('12345678Z', 'FA-2026-001', new \DateTimeI
 
 The total amount must be a `-?0.00` formatted decimal, an `\InvalidArgumentException` is thrown otherwise.
 
+### QR code read back self-check
+
+Every generated PNG image is read back with the bundled `khanamiryan/qrcode-detector-decoder` before being returned, to catch a broken render before it reaches an invoice. **That decoder is not an authority on whether a QR code is readable**: it false negatives on perfectly valid `Medium` error correction level symbols that ZXing-C++ and any phone camera decode without a hitch, and whether it succeeds depends on the pixel scale it is handed rather than on the symbol itself — the very same image can fail at 300 px and read at 250 px. The check therefore retries over several downscaled copies, and **a failure never aborts the build**: `buildQrCodeAsPngImage*()` always returns its `ResultInterface`, so the invoice always gets its QR code.
+
+A failed read back is reported instead, through the optional PSR-3 logger the bundle injects (`warning` level, `verifactu` Monolog channel), so you can review the image with an external reader without an invoice being lost over it.
+
+The error correction level stays `Medium` on purpose: it is what the AEAT technical specification requires and what the Art. 13 RD 1007/2023 statement this bundle generates declares, so raising it to silence these false negatives would leave your SIF off-spec.
+
+If you would rather have the self-check fail hard, set `qr_code.strict_validation: true` and an `Endroid\QrCode\Exception\ValidationException` is thrown again when no read attempt decodes the image. Think twice before enabling it: the QR code is mandatory on the invoice, so there is nothing to degrade to, and an invoice already expedited and chained is then left unprintable.
+
 ### "No Veri*Factu" mode
 
-If your SIF does not remit its records to the AEAT (it signs them and keeps an event log instead, only answering AEAT requirements), set `aeat_client.is_verifactu_mode: false`. Every generated QR code then points to the AEAT `ValidarQRNoVerifactu` endpoint instead of `ValidarQR`, and the rendered PNG label drops the `VERI*FACTU` legend — which is only lawful for invoices actually remitted under the Veri*Factu voluntary remission — in favour of `QR tributario:`.
+If your SIF does not remit its records to the AEAT (it signs them and keeps an event log instead, only answering AEAT requirements), set `aeat_client.is_verifactu_mode: false`. Every generated QR code then points to the AEAT `ValidarQRNoVerifactu` endpoint instead of `ValidarQR`, and the rendered PNG comes **bare, with no legend at all**: the `VERI*FACTU` one is only lawful for invoices actually remitted under the Veri*Factu voluntary remission.
 
-Both label texts are exposed as `QrCodeHandler::QR_CODE_VERI_FACTU_LEGAL_LABEL` and `QrCodeHandler::QR_CODE_TRIBUTARY_LEGAL_LABEL`. The bundle renders the label **below** the QR code image; if your invoice layout needs the AEAT recommended placement (the `QR tributario:` text above the code), build the URL instead and render the code with your own layout.
+`VERI*FACTU` is the only text the bundle ever renders into the image, right below the code and only in Veri*Factu mode, which is where the law places it. `QR tributario:` is **never** drawn into the image in either mode: the law requires it to always precede the code, above it, so laying it out is up to whoever prints the invoice. Both texts are exposed as `QrCodeHandler::QR_CODE_VERI_FACTU_LEGAL_LABEL` and `QrCodeHandler::QR_CODE_TRIBUTARY_LEGAL_LABEL` so you can render them yourself.
 
 ### XML record storage
 
