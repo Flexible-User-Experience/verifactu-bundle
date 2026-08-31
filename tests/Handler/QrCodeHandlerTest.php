@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace FlexibleUx\VerifactuBundle\Tests\Handler;
 
+use Endroid\QrCode\Exception\ValidationException;
 use FlexibleUx\VerifactuBundle\Dto\AeatResponseDto;
 use FlexibleUx\VerifactuBundle\Dto\BreakdownDetailDto;
 use FlexibleUx\VerifactuBundle\Dto\InvoiceIdentifierDto;
@@ -28,6 +29,7 @@ use josemmo\Verifactu\Models\Records\RegimeType;
 use josemmo\Verifactu\Models\Records\TaxType;
 use josemmo\Verifactu\Models\Responses\ResponseStatus;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\Normalizer\BackedEnumNormalizer;
 use Symfony\Component\Serializer\Normalizer\DateTimeNormalizer;
@@ -37,6 +39,11 @@ use Symfony\Component\Validator\Validation;
 
 final class QrCodeHandlerTest extends TestCase
 {
+    // The exact QR code URL of the real invoice the single scale read back self-check rejected on
+    // 31/08/2026, which left it expedited & chained but with a PDF returning a 500 (the QR code is
+    // mandatory on the invoice, so there is nothing to degrade to) and its record never remitted to
+    // the AEAT. The Chrome BarcodeDetector (ZXing-C++) decodes that very same PNG image right away.
+    private const PRODUCTION_QR_CODE_URL_REJECTED_BY_THE_DECODER = 'https://www2.agenciatributaria.gob.es/wlpl/TIKE-CONT/ValidarQR?nif=B55531727&numserie=2026-031&fecha=31-08-2026&importe=4646.40';
     private QrCodeHandler $handler;
 
     protected function setUp(): void
@@ -44,8 +51,12 @@ final class QrCodeHandlerTest extends TestCase
         $this->handler = $this->makeHandler();
     }
 
-    private function makeHandler(bool $isVerifactuMode = true): QrCodeHandler
-    {
+    private function makeHandler(
+        bool $isVerifactuMode = true,
+        bool $isProdEnvironment = false,
+        ?LoggerInterface $logger = null,
+        bool $isStrictQrCodeValidation = false,
+    ): QrCodeHandler {
         $validator = new ContractsValidator(
             Validation::createValidatorBuilder()
                 ->enableAttributeMapping()
@@ -53,7 +64,7 @@ final class QrCodeHandlerTest extends TestCase
         );
 
         return new QrCodeHandler(
-            ['is_prod_environment' => false, 'is_verifactu_mode' => $isVerifactuMode],
+            ['is_prod_environment' => $isProdEnvironment, 'is_verifactu_mode' => $isVerifactuMode],
             new InvoiceIdentifierFactory(new InvoiceIdentifierTransformer(), $validator),
             new RegistrationRecordFactory(
                 new InvoiceIdentifierFactory(new InvoiceIdentifierTransformer(), $validator),
@@ -68,7 +79,9 @@ final class QrCodeHandlerTest extends TestCase
                     new Serializer([new BackedEnumNormalizer(), new DateTimeNormalizer(), new GetSetMethodNormalizer()], [new JsonEncoder()])
                 ),
                 $validator
-            )
+            ),
+            $logger,
+            $isStrictQrCodeValidation
         );
     }
 
@@ -169,6 +182,77 @@ final class QrCodeHandlerTest extends TestCase
         // "QR tributario:" is the only label a non verifiable invoice carries and it always goes
         // above the code, so nothing may be rendered below it: the image stays a bare square.
         $this->assertSame($width, $height);
+    }
+
+    public function testBuildsThePngImageOfTheProductionQrCodeTheDecoderUsedToReject(): void
+    {
+        $handler = $this->makeHandler(isProdEnvironment: true);
+        $invoiceIdentifier = new InvoiceIdentifierDto('B55531727', '2026-031', new \DateTimeImmutable('2026-08-31'));
+        $this->assertSame(
+            self::PRODUCTION_QR_CODE_URL_REJECTED_BY_THE_DECODER,
+            $handler->buildQrCodeUrlFromInvoiceIdentifierInterface($invoiceIdentifier, '4646.40'),
+            'the regression payload must be rebuilt verbatim, otherwise this test guards another code'
+        );
+        $result = $handler->buildQrCodeAsPngImageFromInvoiceIdentifierInterface($invoiceIdentifier, '4646.40');
+        $this->assertSame('image/png', $result->getMimeType());
+        $this->assertStringStartsWith("\x89PNG", $result->getString());
+        // the consumer saves the returned result to disk, so a result must come back no matter what
+        // the bundled decoder makes of the image: an invoice can not be left without its legal QR code
+        $this->assertNotFalse(imagecreatefromstring($result->getString()));
+    }
+
+    public function testTheProductionQrCodeTheDecoderUsedToRejectIsReadBackAtAnotherScale(): void
+    {
+        // proves the code is decoded at one of the other read back scales instead of merely having
+        // its rejection downgraded to a warning, so the self-check still guards the render it checks
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->never())->method('warning');
+        $result = $this->makeHandler(isProdEnvironment: true, logger: $logger)->buildQrCodeAsPngImageFromInvoiceIdentifierInterface(
+            new InvoiceIdentifierDto('B55531727', '2026-031', new \DateTimeImmutable('2026-08-31')),
+            '4646.40'
+        );
+        $this->assertStringStartsWith("\x89PNG", $result->getString());
+    }
+
+    public function testTheProductionQrCodeTheDecoderUsedToRejectIsBuiltEvenUnderStrictValidation(): void
+    {
+        $result = $this->makeHandler(isProdEnvironment: true, isStrictQrCodeValidation: true)->buildQrCodeAsPngImageFromInvoiceIdentifierInterface(
+            new InvoiceIdentifierDto('B55531727', '2026-031', new \DateTimeImmutable('2026-08-31')),
+            '4646.40'
+        );
+        $this->assertStringStartsWith("\x89PNG", $result->getString());
+    }
+
+    public function testAnUnreadableQrCodeIsOnlyWarnedAboutInsteadOfAbortingTheBuild(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger
+            ->expects($this->once())
+            ->method('warning')
+            ->with(
+                $this->stringContains(self::PRODUCTION_QR_CODE_URL_REJECTED_BY_THE_DECODER),
+                ['qr_code_url' => self::PRODUCTION_QR_CODE_URL_REJECTED_BY_THE_DECODER]
+            )
+        ;
+        $this->reportUnreadableQrCodeResult($this->makeHandler(logger: $logger));
+    }
+
+    public function testAnUnreadableQrCodeOnlyAbortsTheBuildUnderStrictValidation(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('could not read the generated PNG image');
+        $this->reportUnreadableQrCodeResult($this->makeHandler(isStrictQrCodeValidation: true));
+    }
+
+    /**
+     * Exercise the reporting policy - the half of the self-check that took production down - on its
+     * own, because no invoice payload renders an image that every read back scale misses any more.
+     */
+    private function reportUnreadableQrCodeResult(QrCodeHandler $handler): void
+    {
+        (new \ReflectionMethod($handler, 'reportUnreadableQrCodeResult'))
+            ->invoke($handler, self::PRODUCTION_QR_CODE_URL_REJECTED_BY_THE_DECODER)
+        ;
     }
 
     /**

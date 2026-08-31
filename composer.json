@@ -36,6 +36,7 @@
         "endroid/qr-code": "^6.0",
         "josemmo/verifactu-php": "^0.3.4",
         "khanamiryan/qrcode-detector-decoder": "^2.0.3",
+        "psr/log": "^1.1|^2.0|^3.0",
         "symfony/config": "^6.4|^7.4|^8.1",
         "symfony/console": "^6.4|^7.4|^8.1",
         "symfony/dependency-injection": "^6.4|^7.4|^8.1",

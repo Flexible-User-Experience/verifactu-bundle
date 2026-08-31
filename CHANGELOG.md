@@ -1,6 +1,16 @@
 CHANGELOG
 =========
 
+0.8.0
+-----
+ 
+ * Fix the QR code read back self-check being able to reject a perfectly valid QR code and take the whole invoice down with it: `buildQrCodeAsPngImage*()` threw an Endroid `ValidationException` whenever `khanamiryan/qrcode-detector-decoder` failed to decode the image it had just generated, and that decoder false negatives on valid `Medium` error correction level symbols that ZXing-C++ & any phone camera read, so a real invoice was left expedited & chained but with an unprintable PDF (the QR code is mandatory, there is nothing to degrade to) and its record never remitted to the AEAT
+ * The public builders now **always** return their `ResultInterface`, and a failed read back is reported through an optional PSR-3 logger (`warning` level, `verifactu` Monolog channel) instead of aborting the build
+ * Read the generated image back over several downscaled copies (250/200/300/150 px) instead of a single 300 px one, since whether that decoder succeeds depends on the scale it is handed rather than on the symbol: the very same image fails at 300 px and reads at 250 px. Over 465 realistic AEAT payloads the old single scale check rejected 8 valid codes (1 invoice in 58), the new ladder rejects none
+ * Add the `qr_code.strict_validation` config option (`false` by default) to opt back into the hard failure, for whoever prefers a `ValidationException` over a warning
+ * Keep the error correction level at `Medium`, as the AEAT technical specification requires and as the Art. 13 RD 1007/2023 statement this bundle generates declares: raising it to `Quartile` would have silenced these false negatives and left the SIF off-spec
+ * Add `psr/log` as an explicit dependency, so far only pulled in transitively
+
 0.7.0
 -----
  

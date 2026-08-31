@@ -26,6 +26,7 @@ use FlexibleUx\VerifactuBundle\Factory\InvoiceIdentifierFactory;
 use FlexibleUx\VerifactuBundle\Factory\RegistrationRecordFactory;
 use josemmo\Verifactu\Models\Responses\ResponseStatus;
 use josemmo\Verifactu\Services\QrGenerator;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Validator\Exception\ValidationFailedException;
 use Zxing\QrReader;
 
@@ -37,8 +38,11 @@ final readonly class QrCodeHandler
     // Mandatory, case-sensitive legal text label, only allowed when the SIF operates in Veri*Factu
     // mode. The law puts it right below the code, which is where the image itself carries it.
     public const QR_CODE_VERI_FACTU_LEGAL_LABEL = 'VERI*FACTU';
-    // the khanamiryan decoder cannot read renders bigger than ~500px, so validation runs on a downscaled copy of the generated image
-    private const QR_CODE_VALIDATION_SIZE = 300;
+    // Downscaled copies the generated image is read back on, tried in order until one decodes.
+    // The khanamiryan decoder cannot read renders bigger than ~500px, but the size it does read is
+    // not a property of the image: the very same symbol decodes at 250px and fails at 300px, so a
+    // single scale turns the check into a coin toss. Cheapest and most reliable scales come first.
+    private const QR_CODE_READBACK_SCALES = [250, 200, 300, 150];
     private const TOTAL_AMOUNT_PATTERN = '/^-?\d{1,12}\.\d{2}$/';
     private QrGenerator $qrGenerator;
 
@@ -47,6 +51,8 @@ final readonly class QrCodeHandler
         private InvoiceIdentifierFactory $invoiceIdentifierFactory,
         private RegistrationRecordFactory $registrationRecordFactory,
         private AeatResponseFactory $aeatResponseFactory,
+        private ?LoggerInterface $logger = null,
+        private bool $isStrictQrCodeValidation = false,
     ) {
         $this->qrGenerator = new QrGenerator();
         $this->qrGenerator->setProduction($this->aeatClientConfig['is_prod_environment']);
@@ -109,7 +115,7 @@ final readonly class QrCodeHandler
     /**
      * @throws ValidationFailedException if the record data does not fulfill the bundle DTO asserts
      * @throws \RuntimeException
-     * @throws ValidationException
+     * @throws ValidationException       only when strict QR code validation was explicitly opted into and the bundled decoder can not read the generated image back
      */
     public function buildQrCodeAsPngImageFromRegistrationRecordInterface(RegistrationRecordInterface $registrationRecordInterface): ResultInterface
     {
@@ -118,7 +124,7 @@ final readonly class QrCodeHandler
 
     /**
      * @throws \RuntimeException
-     * @throws ValidationException
+     * @throws ValidationException only when strict QR code validation was explicitly opted into and the bundled decoder can not read the generated image back
      */
     public function buildQrCodeAsPngImageFromRegistrationRecordDto(RegistrationRecordDto $registrationRecordDto): ResultInterface
     {
@@ -129,7 +135,7 @@ final readonly class QrCodeHandler
      * @throws ValidationFailedException if the invoice identifier data does not fulfill the bundle DTO asserts
      * @throws \InvalidArgumentException if the total amount is not a "-?0.00" formatted decimal
      * @throws \RuntimeException
-     * @throws ValidationException
+     * @throws ValidationException       only when strict QR code validation was explicitly opted into and the bundled decoder can not read the generated image back
      */
     public function buildQrCodeAsPngImageFromInvoiceIdentifierInterface(InvoiceIdentifierInterface $invoiceIdentifierInterface, string $totalAmount): ResultInterface
     {
@@ -138,7 +144,7 @@ final readonly class QrCodeHandler
 
     /**
      * @throws \RuntimeException
-     * @throws ValidationException
+     * @throws ValidationException only when strict QR code validation was explicitly opted into and the bundled decoder can not read the generated image back
      */
     public function buildQrCodeAsPngImageFromRegistrationRecordAndAeatResponseInterfaces(RegistrationRecordInterface $registrationRecordInterface, AeatResponseInterface $aeatResponseInterface): ResultInterface
     {
@@ -150,7 +156,7 @@ final readonly class QrCodeHandler
 
     /**
      * @throws \RuntimeException
-     * @throws ValidationException
+     * @throws ValidationException only when strict QR code validation was explicitly opted into and the bundled decoder can not read the generated image back
      */
     public function buildQrCodeAsPngImageFromRegistrationRecordAndAeatResponseDtos(RegistrationRecordDto $registrationRecordDto, AeatResponseDto $aeatResponseDto): ResultInterface
     {
@@ -165,7 +171,7 @@ final readonly class QrCodeHandler
     }
 
     /**
-     * @throws ValidationException
+     * @throws ValidationException only when strict QR code validation was explicitly opted into and the bundled decoder can not read the generated image back
      */
     private function buildQrCodeAsPngImageFromUrl(string $qrCodeUrlData): ResultInterface
     {
@@ -199,30 +205,82 @@ final readonly class QrCodeHandler
                 PngWriter::WRITER_OPTION_COMPRESSION_LEVEL => 0,
             ]
         );
-        $this->validateQrCodeResult($result, $qrCodeUrlData);
+        if (!$this->isQrCodeResultReadableBack($result->getString(), $qrCodeUrlData)) {
+            $this->reportUnreadableQrCodeResult($qrCodeUrlData);
+        }
 
         return $result;
     }
 
     /**
-     * @throws ValidationException
+     * Read the generated image back to catch a genuinely broken render before it reaches an invoice.
+     *
+     * The bundled PHP decoder is NOT an authority on whether a QR code is readable: it false negatives
+     * on perfectly valid Medium error correction level symbols that ZXing-C++ and any phone camera do
+     * decode, and whether it succeeds depends on the scale it is handed rather than on the symbol, so
+     * the same image can fail at 300px and read at 250px. Hence several scales are tried before giving
+     * up, and giving up is never fatal on its own: see reportUnreadableQrCodeResult().
      */
-    private function validateQrCodeResult(ResultInterface $result, string $expectedData): void
+    private function isQrCodeResultReadableBack(string $pngImage, string $expectedData): bool
     {
-        $image = imagecreatefromstring($result->getString());
-        if (false === $image) {
-            throw new ValidationException('Unable to read the generated QR code PNG image');
+        foreach (self::QR_CODE_READBACK_SCALES as $scale) {
+            if ($expectedData === $this->readQrCodePngImageBackAtScale($pngImage, $scale)) {
+                return true;
+            }
         }
-        $scaledImage = imagescale($image, self::QR_CODE_VALIDATION_SIZE);
-        if (false === $scaledImage) {
-            throw new ValidationException('Unable to downscale the generated QR code PNG image');
+
+        return false;
+    }
+
+    /**
+     * @return string|null the decoded data, or null when this attempt did not decode anything at all
+     */
+    private function readQrCodePngImageBackAtScale(string $pngImage, int $scale): ?string
+    {
+        try {
+            $image = imagecreatefromstring($pngImage);
+            if (false === $image) {
+                return null;
+            }
+            $scaledImage = imagescale($image, $scale);
+            if (false === $scaledImage) {
+                return null;
+            }
+            ob_start();
+            try {
+                imagepng($scaledImage);
+                $scaledBlob = (string) ob_get_contents();
+            } finally {
+                ob_end_clean();
+            }
+            $readData = (new QrReader($scaledBlob, QrReader::SOURCE_TYPE_BLOB, false))->text();
+
+            return \is_string($readData) ? $readData : null;
+        } catch (\Throwable) {
+            // a decoder or GD failure is one more unsuccessful attempt, never a failed invoice
+            return null;
         }
-        ob_start();
-        imagepng($scaledImage);
-        $scaledBlob = (string) ob_get_clean();
-        $readData = (new QrReader($scaledBlob, QrReader::SOURCE_TYPE_BLOB, false))->text();
-        if ($expectedData !== $readData) {
-            throw new ValidationException(\sprintf('The validation reader read "%s" instead of "%s"', \is_string($readData) ? $readData : '', $expectedData));
+    }
+
+    /**
+     * Report an image no read attempt could decode WITHOUT aborting the build, because the decoder
+     * being unable to read a symbol is not proof that the symbol is unreadable, and a legal invoice
+     * must not be left unprintable (nor its record unremitted) by a false negative of a PHP library.
+     * Raising the error correction level above Medium would silence these, but the AEAT technical
+     * specification and the Art. 13 RD 1007/2023 statement this bundle generates both pin it to M.
+     *
+     * @throws ValidationException only when strict QR code validation was explicitly opted into
+     */
+    private function reportUnreadableQrCodeResult(string $qrCodeUrlData): void
+    {
+        $message = \sprintf(
+            'The bundled QR code decoder could not read the generated PNG image of "%s" back at any of the %s px validation scales. This is most likely a false negative of the PHP decoder rather than an unreadable code, so the image was returned unchanged: verify it with an external reader before reprinting the invoice.',
+            $qrCodeUrlData,
+            implode('/', self::QR_CODE_READBACK_SCALES)
+        );
+        if ($this->isStrictQrCodeValidation) {
+            throw new ValidationException($message);
         }
+        $this->logger?->warning($message, ['qr_code_url' => $qrCodeUrlData]);
     }
 }

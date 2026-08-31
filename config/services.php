@@ -58,7 +58,10 @@ return static function (ContainerConfigurator $container): void {
                 service(InvoiceIdentifierFactory::class),
                 service(RegistrationRecordFactory::class),
                 service(AeatResponseFactory::class),
+                service('logger')->nullOnInvalid(),
+                abstract_arg(FlexibleUxVerifactuBundle::QR_CODE_CONFIG_KEY.'.strict_validation'),
             ])
+            ->tag('monolog.logger', ['channel' => 'verifactu'])
             ->alias(QrCodeHandler::class, 'flexible_ux_verifactu.qr_code_handler')
             ->public()
         ->set('flexible_ux_verifactu.xml_record_handler', XmlRecordHandler::class)

@@ -17,6 +17,7 @@ final class FlexibleUxVerifactuBundle extends AbstractBundle
     public const AEAT_CLIENT_KEY = 'aeat_client';
     public const COMPUTER_SYSTEM_CONFIG_KEY = 'computer_system';
     public const FISCAL_IDENTIFIER_CONFIG_KEY = 'fiscal_identifier';
+    public const QR_CODE_CONFIG_KEY = 'qr_code';
     public const STATEMENT_OF_RESPONSIBILITY_CONFIG_KEY = 'statement_of_responsibility';
 
     public function configure(DefinitionConfigurator $definition): void
@@ -35,6 +36,7 @@ final class FlexibleUxVerifactuBundle extends AbstractBundle
         ;
         $container->getDefinition('flexible_ux_verifactu.qr_code_handler')
             ->setArgument(0, $config[self::AEAT_CLIENT_KEY])
+            ->setArgument(5, $config[self::QR_CODE_CONFIG_KEY]['strict_validation'])
         ;
         $container->getDefinition('flexible_ux_verifactu.computer_system_factory')
             ->setArgument(0, $config[self::COMPUTER_SYSTEM_CONFIG_KEY])

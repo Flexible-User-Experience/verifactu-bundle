@@ -122,6 +122,22 @@ final class DefinitionTest extends TestCase
         $this->assertSame('Carrer Major, 1 — 43870 Amposta (Tarragona), España', $processed['statement_of_responsibility']['vendor_address']);
     }
 
+    public function testMinimalConfigurationKeepsStrictQrCodeValidationDisabled(): void
+    {
+        // a false negative of the bundled decoder must never be able to abort the issuance of an
+        // invoice, so opting into the hard failure is a deliberate act and never the default
+        $processed = $this->processConfiguration(self::MINIMAL_CONFIG);
+        $this->assertFalse($processed['qr_code']['strict_validation']);
+    }
+
+    public function testStrictQrCodeValidationCanBeEnabled(): void
+    {
+        $config = self::MINIMAL_CONFIG;
+        $config['qr_code']['strict_validation'] = true;
+        $processed = $this->processConfiguration($config);
+        $this->assertTrue($processed['qr_code']['strict_validation']);
+    }
+
     private function processConfiguration(array $config): array
     {
         $treeBuilder = new TreeBuilder('flexible_ux_verifactu');
