@@ -12,6 +12,9 @@ CHANGELOG
  * Replace the "Lugar, fecha y firma" section with the two data the letter l) asks for, each one preceded by its text: the full date (day, month & year, in that order) and the place (locality & country, in that order) the producer subscribes the statement on. The country comes from the new `--country` command option ("España" by default), e.g. "Amposta – España"
  * Remove the "Fdo.: ____" signature line and the "borrador" footer notice: the letter l) asks for no signature and the AEAT model statement carries none, so the command no longer tells to review the document "before signing" either
  * List the missing statement of responsibility config options in the order the document renders them and cite the Art. 15 of the Orden HAC/1177/2024 in that warning
+ * Add PHP **8.6** & Symfony **8.2** to the CI matrix
+ * Remove Xdebug from the Dockerized PHP development environment (`Dockerfile` & `compose.yaml`): it is not needed, and the PHP 8.6 official image could not build it anyway since it no longer ships `pecl`
+ * Build the `mbstring` extension that PHPUnit requires in the Dockerized PHP development image whenever the official one does not bundle it anymore (PHP 8.6)
 
 0.8.0
 -----
