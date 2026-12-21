@@ -1,8 +1,18 @@
+{#- The statement of responsibility in the form the Art. 15.1 of the Orden HAC/1177/2024 sets: the
+    title in capitals and, right after it, the letters a) to l) in their order, each datum preceded
+    by the text of its letter, adapted the way the AEAT model statement does ("Ejemplos de
+    declaraciones responsables", v0.5.1). It ends with the date and the place the producer
+    subscribes it on, the place with its country, and carries no signature line: the letter l)
+    asks for none. -#}
 {%- macro pending(option) -%}
 **[PENDIENTE DE COMPLETAR]** _rellene la opción de configuración `flexible_ux_verifactu.statement_of_responsibility.{{ option }}`._
 {%- endmacro -%}
 {%- import _self as draft -%}
 {%- autoescape false -%}
+{#- note i of the AEAT model: a natural person swaps the text of the letter h) and is a "persona productora" from there on -#}
+{%- set is_person = statement.vendor_type|default('entity') == 'person' -%}
+{%- set producer = is_person ? 'persona productora' : 'entidad productora' -%}
+{%- set producer_name = is_person ? 'Nombre y apellidos de la persona productora' : 'Razón social de la entidad productora' -%}
 {%- set vendor_address_block = statement.vendor_address|default(null) ? statement.vendor_address : draft.pending('vendor_address') -%}
 {%- set typology_block = statement.typology|default(null) ? statement.typology : draft.pending('typology') -%}
 {%- set composition_block = statement.composition|default([])|length
@@ -19,60 +29,79 @@
 {%- set functionalities_block = functionalities_block ~ "\n\n" ~ draft.pending('functionalities') -%}
 {%- endif -%}
 {%- set installation_characteristics = [
-    '**Número de instalación:** ' ~ computer_system.installation_number,
-    '**Obligados tributarios que la utilizan:** ' ~ (computer_system.has_multiple_taxpayers ? 'varios' : 'uno'),
+    'Número de instalación: ' ~ computer_system.installation_number ~ '.',
+    'Obligados tributarios que la utilizan: ' ~ (computer_system.has_multiple_taxpayers ? 'varios' : 'uno') ~ '.',
 ] -%}
 {%- set installation_block = installation_characteristics|merge(statement.installation_characteristics|default([]))|map(item => '- ' ~ item)|join("\n") -%}
 {%- if statement.installation_characteristics|default([])|length == 0 -%}
 {%- set installation_block = installation_block ~ "\n\n" ~ draft.pending('installation_characteristics') -%}
 {%- endif -%}
-# Declaración responsable del sistema informático de facturación
+{%- set signature_types_block = statement.signature_types|default([])|length
+    ? statement.signature_types|map(item => '- ' ~ item)|join("\n")
+    : draft.pending('signature_types') -%}
+# DECLARACIÓN RESPONSABLE DEL SISTEMA INFORMÁTICO DE FACTURACIÓN
 
-> Emitida al amparo del artículo 13 del Real Decreto 1007/2023, de 5 de diciembre, y de la Orden HAC/1177/2024, de 17 de octubre.
+**1.a) Nombre del sistema informático a que se refiere esta declaración responsable:**
 
-## 1. Productor del sistema informático de facturación
+{{ computer_system.name }}
 
-- **Nombre o razón social:** {{ computer_system.vendor_name }}
-- **NIF:** {{ computer_system.vendor_nif }}
-- **Datos de localización:** {{ vendor_address_block }}
+**1.b) Código identificador del sistema informático a que se refiere el apartado a) de esta declaración responsable:**
 
-## 2. Sistema informático de facturación
+{{ computer_system.id }}
 
-- **Nombre del sistema:** {{ computer_system.name }}
-- **Código identificador:** {{ computer_system.id }}
-- **Versión:** {{ computer_system.version }}
+**1.c) Identificador completo de la versión concreta del sistema informático a que se refiere esta declaración responsable:**
 
-### 2.1. Tipología
+{{ computer_system.version }}
+
+**1.d) Componentes, hardware y software, de que consta el sistema informático a que se refiere esta declaración responsable, junto con una breve descripción de lo que hace dicho sistema informático y de sus principales funcionalidades:**
 
 {{ typology_block }}
 
-### 2.2. Composición
+Componentes:
 
 {{ composition_block }}
 
-### 2.3. Funcionalidades
+Principales funcionalidades:
 
 {{ functionalities_block }}
 
-## 3. Características de la instalación
+Características de la instalación:
 
 {{ installation_block }}
 
-## 4. Declaración
+**1.e) Indicación de si el sistema informático a que se refiere esta declaración responsable se ha producido de tal manera que, a los efectos de cumplir con el Reglamento, solo pueda funcionar exclusivamente como «VERI\*FACTU»:**
 
-El productor arriba identificado **DECLARA, BAJO SU RESPONSABILIDAD**, que el sistema informático de facturación indicado, en la versión señalada, cumple con lo dispuesto en el artículo 29.2.j) de la Ley 58/2003, de 17 de diciembre, General Tributaria, en el Reglamento que establece los requisitos de los sistemas y programas informáticos o electrónicos que soporten los procesos de facturación, aprobado por el Real Decreto 1007/2023, de 5 de diciembre (en particular, sus artículos 8 a 14), y en la Orden HAC/1177/2024, de 17 de octubre, que lo desarrolla, garantizando la integridad, conservación, accesibilidad, legibilidad, trazabilidad e inalterabilidad de los registros de facturación.
+{{ computer_system.only_supports_verifactu ? 'S - Sí' : 'N - No' }}
 
-## 5. Lugar, fecha y firma
+**1.f) Indicación de si el sistema informático a que se refiere esta declaración responsable permite ser usado por varios obligados tributarios o por un mismo usuario para dar soporte a la facturación de varios obligados tributarios:**
 
-En {{ place }}, a {{ signed_at|date('d/m/Y') }}
+{{ computer_system.supports_multiple_taxpayers ? 'S - Sí' : 'N - No' }}
 
-```text
-Fdo.: ______________________________________
+**1.g) Tipos de firma utilizados para firmar los registros de facturación y de evento en el caso de que el sistema informático a que se refiere esta declaración responsable no sea utilizado como «VERI\*FACTU»:**
 
-{{ computer_system.vendor_name }} — NIF {{ computer_system.vendor_nif }}
-```
+{% if computer_system.only_supports_verifactu -%}
+Dado que el sistema informático solo puede funcionar en la modalidad «VERI\*FACTU», no realiza una firma electrónica expresa de los registros de facturación que genera, que la normativa considera firmados al ser remitidos correctamente a los servicios electrónicos de la Agencia Estatal de Administración Tributaria con la debida autenticación mediante certificado electrónico cualificado.
+{%- else -%}
+{{ signature_types_block }}
+{%- endif %}
 
----
 
-> Documento generado con [flexible-ux/verifactu-bundle](https://github.com/Flexible-User-Experience/verifactu-bundle). Este documento es un **borrador**: revise su contenido con su asesoría legal antes de firmarlo y conservarlo a disposición de sus clientes y de la Administración tributaria.
+**1.h) {{ producer_name }} del sistema informático a que se refiere esta declaración responsable:**
+
+{{ computer_system.vendor_name }}
+
+**1.i) Número de identificación fiscal (NIF) español de la {{ producer }} del sistema informático a que se refiere esta declaración responsable:**
+
+{{ computer_system.vendor_nif }}
+
+**1.j) Dirección postal completa de contacto de la {{ producer }} del sistema informático a que se refiere esta declaración responsable:**
+
+{{ vendor_address_block }}
+
+**1.k)** La {{ producer }} del sistema informático a que se refiere esta declaración responsable hace constar que dicho sistema informático, en la versión indicada en ella, cumple con lo dispuesto en el artículo 29.2.j) de la Ley 58/2003, de 17 de diciembre, General Tributaria, en el Reglamento que establece los requisitos que deben adoptar los sistemas y programas informáticos o electrónicos que soporten los procesos de facturación de empresarios y profesionales, y la estandarización de formatos de los registros de facturación, aprobado por el Real Decreto 1007/2023, de 5 de diciembre, en la Orden HAC/1177/2024, de 17 de octubre, y en la sede electrónica de la Agencia Estatal de Administración Tributaria para todo aquello que complete las especificaciones de dicha orden.
+
+**1.l)**
+
+- **Fecha en que la {{ producer }} de este sistema informático suscribe esta declaración responsable del mismo:** {{ signed_at|date('d/m/Y') }}
+- **Lugar en que la {{ producer }} de este sistema informático suscribe esta declaración responsable del mismo:** {{ place }} – {{ country|default('España') }}
 {% endautoescape %}

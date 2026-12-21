@@ -1,6 +1,18 @@
 CHANGELOG
 =========
 
+1.0.0
+-----
+ 
+ * **BC break:** Generate the SIF statement of responsibility in the form the Art. 15.1 of the Orden HAC/1177/2024 sets, which the document did not follow: it now starts with the title "DECLARACIÓN RESPONSABLE DEL SISTEMA INFORMÁTICO DE FACTURACIÓN" in capitals with the data right after it (the "Emitida al amparo del artículo 13…" quote in between is gone) and renders the letters a) to l) in that order, each datum preceded by the text of its letter as the AEAT model statement words it ("1.a) Nombre del sistema informático a que se refiere esta declaración responsable:"), instead of opening with the producer (letters h, i & j) under short labels such as "NIF:" or "Versión:". The typology, composition, functionalities & installation characteristics make the letter d), the letters e) & f) answer "S - Sí" or "N - No" after `only_supports_verifactu` & `supports_multiple_taxpayers`, the producer data make the letters h) to j) and the letter k) carries the literal text of the Orden in place of the "DECLARA, BAJO SU RESPONSABILIDAD…" paragraph
+ * **BC break:** The declared version moves from the `- **Versión:** 1.0.0` line to the value under the letter 1.c) (`**1.c) Identificador completo de la versión concreta del sistema informático a que se refiere esta declaración responsable:**`, a blank line, then the version), so any application reading the version back from the generated document by looking for `**Versión:**` no longer finds it and must look for the letter instead, e.g. with the `/\*\*1\.c\)[^*]*\*\*\s*(\S+)/u` pattern. Regenerate the stored documents too: the ones a previous release generated do not follow the Art. 15
+ * **BC break:** Any application overriding `templates/statement_of_responsibility.md.twig` must port its copy, which now also receives the `country` variable
+ * Add the letter g), missing so far: a system that only works as "VERI\*FACTU" declares that it makes no express electronic signature of its records, which the regulation deems signed once correctly remitted to the AEAT with a qualified electronic certificate (as the example 1 of the AEAT model statement does), while any other system lists the new `statement_of_responsibility.signature_types` config option, rendered as a "[PENDIENTE DE COMPLETAR]" marker and listed through the command error output while it is empty
+ * Add the `statement_of_responsibility.vendor_type` config option (`entity` by default, or `person`) to word the letters h) to l) for a "razón social de la entidad productora" or for a "nombre y apellidos de la persona productora", which the Orden tells apart (note i of the AEAT model statement)
+ * Replace the "Lugar, fecha y firma" section with the two data the letter l) asks for, each one preceded by its text: the full date (day, month & year, in that order) and the place (locality & country, in that order) the producer subscribes the statement on. The country comes from the new `--country` command option ("España" by default), e.g. "Amposta – España"
+ * Remove the "Fdo.: ____" signature line and the "borrador" footer notice: the letter l) asks for no signature and the AEAT model statement carries none, so the command no longer tells to review the document "before signing" either
+ * List the missing statement of responsibility config options in the order the document renders them and cite the Art. 15 of the Orden HAC/1177/2024 in that warning
+
 0.8.0
 -----
  
