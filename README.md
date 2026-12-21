@@ -59,15 +59,18 @@ flexible_ux_verifactu:
         strict_validation: false # keep it to false unless you can afford losing an invoice to a decoder false negative, see "QR code read back self-check"
     # Statement of responsibility ("declaración responsable") content, only used by the generate-sif-statement command
     statement_of_responsibility:
-        composition: # "composición": modules, components & third party software of your SIF
+        composition: # letter d), "componentes": modules, hardware & third party software of your SIF
             - '%your_first_component%'
             - '%your_second_component%'
-        functionalities: # "funcionalidades", rendered together with the ones derived from the computer_system flags
+        functionalities: # letter d), "principales funcionalidades", rendered together with the ones derived from the computer_system flags
             - '%your_first_functionality%'
-        installation_characteristics: # "características de la instalación", rendered together with the computer_system.installation_number
+        installation_characteristics: # letter d), "características de la instalación", rendered together with the computer_system.installation_number
             - '%your_first_installation_characteristic%'
-        typology: '%your_typology%' # "tipología", e.g. 'Sistema informático de facturación de uso propio'
-        vendor_address: '%your_vendor_address%' # "datos de localización" of the producer: its full postal address
+        signature_types: # letter g), "tipos de firma", only needed when computer_system.only_supports_verifactu is false
+            - '%your_first_signature_type%' # e.g. 'XAdES Enveloped Signature (ETSI EN 319 132)'
+        typology: '%your_typology%' # letter d), brief description of what your SIF does, e.g. 'Sistema informático de facturación de uso propio'
+        vendor_address: '%your_vendor_address%' # letter j), full postal contact address of the producer
+        vendor_type: entity # letters h) to l), "entity" (legal entity, "razón social de la entidad productora") or "person" (natural person, "nombre y apellidos de la persona productora")
 ```
 
 ## Usage
@@ -293,15 +296,38 @@ Export keeps the **stored** `hash` and `hashedAt` values of the already sent rec
 
 ### SIF statement of responsibility
 
-Generate a draft of the legal "declaración responsable" document (Artículo 13 del RD 1007/2023) as a Markdown file from your configured `computer_system` & `statement_of_responsibility` options:
+Generate the legal "declaración responsable" document (Artículo 13 del RD 1007/2023) as a Markdown file from your configured `computer_system` & `statement_of_responsibility` options:
 
 ```shell
 php bin/console flexible-ux:verifactu:generate-sif-statement "Barcelona" --output var/declaracion-responsable.md
 ```
 
-The document carries the whole content the Art. 13 requires: the name, NIF & location data of the producer, the name, identifier code & version of the system, its typology, composition & functionalities, and the characteristics of the installation. Everything no AEAT record carries comes from the `statement_of_responsibility` config options: whatever you leave empty is rendered as a **[PENDIENTE DE COMPLETAR]** marker naming the option to fill, and the command lists the missing ones through its error output, so the document itself stays clean on `--output` files & shell redirections.
+The document follows the form the Art. 15.1 of the Orden HAC/1177/2024 sets, worded as the AEAT[^aeat] model statement does: the title "DECLARACIÓN RESPONSABLE DEL SISTEMA INFORMÁTICO DE FACTURACIÓN" and, right after it, the letters a) to l) in their order, each datum preceded by the text of its letter.
 
-The generated document is a **draft**: review it with your legal counsel before signing it and keeping it available to your clients and to the AEAT[^aeat].
+| Letter      | Content                                                                 | Comes from                                                                                                                             |
+|-------------|-------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
+| 1.a)        | Name of the system                                                      | `computer_system.name`                                                                                                                 |
+| 1.b)        | Identifier code of the system                                           | `computer_system.id`                                                                                                                   |
+| 1.c)        | Full identifier of the version                                          | `computer_system.version`                                                                                                              |
+| 1.d)        | Components, brief description & main functionalities                    | `statement_of_responsibility.typology`, `composition`, `functionalities` & `installation_characteristics`                             |
+| 1.e)        | Whether it only works as "VERI\*FACTU" ("S - Sí" or "N - No")           | `computer_system.only_supports_verifactu`                                                                                              |
+| 1.f)        | Whether it supports several taxpayers ("S - Sí" or "N - No")            | `computer_system.supports_multiple_taxpayers`                                                                                          |
+| 1.g)        | Signature types of the records when not used as "VERI\*FACTU"           | `statement_of_responsibility.signature_types`, or a fixed "no express signature" text when `computer_system.only_supports_verifactu`   |
+| 1.h)        | Company name, or name & surname, of the producer                        | `computer_system.vendor_name` (worded after `statement_of_responsibility.vendor_type`)                                                 |
+| 1.i)        | Spanish NIF of the producer                                             | `computer_system.vendor_nif`                                                                                                           |
+| 1.j)        | Full postal contact address of the producer                             | `statement_of_responsibility.vendor_address`                                                                                           |
+| 1.k)        | Compliance statement of the producer                                    | fixed text, the literal one of the letter                                                                                              |
+| 1.l)        | Date (day, month & year) and place (locality & country) of subscription | `--signed-at` option (today by default), `place` argument & `--country` option ("España" by default)                                   |
+
+Everything no AEAT record carries comes from the `statement_of_responsibility` config options: whatever you leave empty is rendered as a **[PENDIENTE DE COMPLETAR]** marker naming the option to fill, and the command lists the missing ones through its error output, so the document itself stays clean on `--output` files & shell redirections.
+
+The letter l) asks for the date & the place the producer subscribes the statement on, not for a signature, so the document carries no signature line. Subscribe it somewhere else than Spain with the `--country` option:
+
+```shell
+php bin/console flexible-ux:verifactu:generate-sif-statement "Andorra la Vella" --country "Andorra" --signed-at 2026-12-21
+```
+
+Review the generated document before making it available within your system and to your clients, as the Art. 15.3 requires. To read the declared version back from it, look for the value under the letter 1.c), e.g. with the `/\*\*1\.c\)[^*]*\*\*\s*(\S+)/u` pattern.
 
 Development with Docker
 -----------------------
@@ -315,13 +341,11 @@ make shell   # open an interactive shell into the PHP container
 make         # list all available targets
 ```
 
-By default the image is built with PHP 8.4. To rebuild the environment with another PHP version of the CI matrix (8.2 to 8.5) run, for example:
+By default the image is built with PHP 8.4. To rebuild the environment with another PHP version of the CI matrix (8.2 to 8.6) run, for example:
 
 ```shell
 PHP_VERSION=8.2 make destroy install
 ```
-
-Xdebug is installed but disabled by default. Enable it with the `XDEBUG_MODE` environment variable (e.g. `XDEBUG_MODE=debug make startd` or `XDEBUG_MODE=coverage make test`).
 
 Code Style
 ----------
