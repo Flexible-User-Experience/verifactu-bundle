@@ -17,6 +17,10 @@ RUN apk add --no-cache bash freetype git icu-libs libjpeg-turbo libpng libzip on
 
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 
+# The project is mounted from the host & owned by its user, so Git (which Composer relies on to guess the bundle version)
+# refuses to read the repository as root unless it is told to trust it
+RUN git config --system --add safe.directory /app
+
 RUN mv "${PHP_INI_DIR}/php.ini-development" "${PHP_INI_DIR}/php.ini" \
     && { \
         echo 'date.timezone = UTC'; \
