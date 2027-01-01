@@ -16,7 +16,7 @@ For more information, see [Artículo 13 del RD 1007/2023](https://www.boe.es/bus
 Installation
 ------------
 
-VerifactuBundle requires PHP 8.2 or higher and Symfony 6.4 or higher. Run the following command to install it in your application:
+VerifactuBundle requires PHP 8.3 or higher and Symfony 6.4 or higher. Run the following command to install it in your application:
 
 ```shell
 composer require flexible-ux/verifactu-bundle
@@ -341,10 +341,10 @@ make shell   # open an interactive shell into the PHP container
 make         # list all available targets
 ```
 
-By default the image is built with PHP 8.4. To rebuild the environment with another PHP version of the CI matrix (8.2 to 8.6) run, for example:
+By default the image is built with PHP 8.4. To rebuild the environment with another PHP version of the CI matrix (8.3 to 8.6) run, for example:
 
 ```shell
-PHP_VERSION=8.2 make destroy install
+PHP_VERSION=8.3 make destroy install
 ```
 
 Code Style
