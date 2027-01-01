@@ -1,6 +1,16 @@
 CHANGELOG
 =========
 
+1.1.0
+-----
+ 
+ * **BC break:** Drop PHP 8.2 support, which reached its end of life on December 31st, 2026: the bundle now requires PHP **8.3** or higher. Any application still running on PHP 8.2 can not install this release, and Composer keeps it on 1.0.0 until its PHP version is upgraded. Neither the public API nor the configuration of the bundle change
+ * Require `josemmo/verifactu-php` **0.3.5**, which adds Guzzle 8 support (Guzzle 7.10 or higher is still allowed)
+ * Keep `endroid/qr-code` at `^6.0` on purpose: its 6.1 release requires PHP 8.4 and its 6.2 to 6.4 ones require PHP 8.5, so raising the constraint would drop PHP 8.3 too while Composer already picks the newest release each PHP version supports
+ * Require PHPUnit **12.5** & PHPStan **2.4** as development dependencies
+ * Remove PHP **8.2** from the CI matrix, whose lowest dependencies baseline & PHP-CS-Fixer jobs now run on PHP 8.3
+ * Upgrade the `actions/checkout` (v7) & `ramsey/composer-install` (v4) GitHub Actions, since the previous ones target the deprecated Node.js 20 runtime
+
 1.0.0
 -----
  

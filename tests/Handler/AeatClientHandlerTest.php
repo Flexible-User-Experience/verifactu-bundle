@@ -36,7 +36,7 @@ use josemmo\Verifactu\Models\Records\TaxType;
 use josemmo\Verifactu\Models\Responses\AeatResponse;
 use josemmo\Verifactu\Models\Responses\ResponseStatus;
 use josemmo\Verifactu\Services\AeatClient;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\Normalizer\BackedEnumNormalizer;
@@ -47,7 +47,7 @@ use Symfony\Component\Validator\Validation;
 
 final class AeatClientHandlerTest extends TestCase
 {
-    private AeatClient&MockObject $aeatClient;
+    private AeatClient&Stub $aeatClient;
     private AeatClientHandler $handler;
 
     /**
@@ -78,7 +78,7 @@ final class AeatClientHandlerTest extends TestCase
                 ->getValidator()
         );
         $invoiceIdentifierFactory = new InvoiceIdentifierFactory(new InvoiceIdentifierTransformer(), $validator);
-        $this->aeatClient = $this->createMock(AeatClient::class);
+        $this->aeatClient = $this->createStub(AeatClient::class);
         $this->sentRecords = [];
         $this->voluntaryRemissionEndDateCalls = [];
         $this->requirementReferenceCalls = [];
@@ -228,7 +228,7 @@ final class AeatClientHandlerTest extends TestCase
         $this->expectExceptionMessage('The record #2 of a batch is chained to the preceding one');
         $this->handler->sendRecords([
             $this->makeRegistrationRecordDto('FA-2026-001'),
-            $this->createMock(RegistrationRecordInterface::class),
+            $this->createStub(RegistrationRecordInterface::class),
         ]);
         $this->assertSame([], $this->sentRecords);
     }

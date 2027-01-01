@@ -1,4 +1,4 @@
-# Development image for the VerifactuBundle, defaults to PHP 8.4 (CI matrix supports 8.2 to 8.6)
+# Development image for the VerifactuBundle, defaults to PHP 8.4 (CI matrix supports 8.3 to 8.6)
 ARG PHP_VERSION=8.4
 
 FROM php:${PHP_VERSION}-cli-alpine
